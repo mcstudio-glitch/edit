@@ -1,0 +1,129 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shorts editor</title>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@900&family=Montserrat:wght@700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;padding:10px;background:#17181c;color:#eee;font:15px system-ui;max-width:560px;margin:auto}
+canvas{display:block;max-width:100%;max-height:62vh;margin:auto;touch-action:none;background:#000}
+button,input,select,textarea{font:inherit;background:#2a2c33;color:#eee;border:1px solid #454853;border-radius:6px;padding:7px;max-width:100%}
+input[type=range]{width:100%;padding:0}textarea{width:100%;box-sizing:border-box;height:150px}
+.r{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;align-items:center}
+details{border-top:1px solid #454853;padding:8px 0}summary{font-weight:700;cursor:pointer}
+.c.on{background:#ffd23f;color:#000}#pl{background:#ffd23f;color:#000;font-weight:700}
+#gr img{height:80px;cursor:pointer}input[type=number]{width:75px}
+</style></head><body>
+<canvas id="cv"></canvas>
+<div class="r"><button id="pl">Play</button><span id="tm">0.0</span><button id="ex">Export video</button></div>
+<input type="range" id="sk" min="0" max="1000" value="0">
+<div class="r" id="st">Add your clip to start.</div>
+<div class="r"><label>Add clip <input type="file" id="f1" accept="video/*,image/*" multiple></label></div>
+<div class="r" id="tl"></div>
+<details open><summary>Clips, speed and flash</summary>
+<div class="r"><button id="sp">Split here</button><button id="del">Delete</button><button id="lf">Move left</button><button id="rt">Move right</button></div>
+<div class="r">Start <input type="number" id="in" step=".1"> End <input type="number" id="out" step=".1"></div>
+<div class="r">Speed <input type="number" id="speed" step=".05" min=".25" max="4"> Volume <input type="number" id="vol" step=".1" min="0" max="1"></div>
+<div class="r">White <select id="fx"><option value="flash">flash (start of clip)</option><option value="fade">fade (start and end)</option></select> Seconds <input type="number" id="fs" step=".05" min="0"></div>
+<div class="r"><button id="all">Apply speed and white effect to all clips</button></div></details>
+<details><summary>Memes and GIPHY (added at the playhead)</summary>
+<div class="r"><label>Meme file <input type="file" id="f2" accept="video/*,image/*"></label></div>
+<div class="r"><input id="gk" placeholder="GIPHY API key"><input id="gq" placeholder="Search GIFs"><button id="gs">Search</button></div><div class="r" id="gr"></div>
+<div>Powered by GIPHY. To cut a meme, select it and use Split, Start or End.</div></details>
+<details open><summary>Layout and stretch</summary>
+<div class="r">Ratio <select id="ra"><option>9:16</option><option>1:1</option><option>4:5</option><option>16:9</option></select> Top <input type="color" id="top" value="#ffffff"> Bottom <input type="color" id="bot" value="#000000"></div>
+Video width<input type="range" id="vw" min="20" max="200" value="100">Video height<input type="range" id="vh" min="10" max="100" value="48">Video top<input type="range" id="vy" min="0" max="90" value="36"></details>
+<details open><summary>Title and emojis (drag them on the video)</summary>
+<textarea id="ti" style="height:60px">Nobody saw that
+coming</textarea>
+<div class="r">Title colour <input type="color" id="tc" value="#000000"></div>Title size<input type="range" id="ts" min="20" max="200" value="88">
+<div class="r">Emojis <input id="e1" value="😭" size="3"><input id="e2" value="🙏" size="3"></div>Emoji 1 size<input type="range" id="s1" min="30" max="400" value="120">Emoji 2 size<input type="range" id="s2" min="30" max="400" value="120">
+<div class="r"><label>Emoji font (NotoColorEmoji.ttf) <input type="file" id="ef" accept=".ttf"></label></div></details>
+<details><summary>Captions</summary>
+<div class="r"><select id="lang"><option value="en">English</option><option value="hi">Hindi</option><option value="te">Telugu</option><option value="ta">Tamil</option><option value="es">Spanish</option><option value="fr">French</option></select><input id="key" type="password" placeholder="Groq key (blank = on device)"></div>
+<div class="r">Words per line <input type="number" id="wl" value="4" min="1"> Pause <input type="number" id="pb" value="0.6" step=".1"> <select id="cs"><option value="">Natural</option><option value="U">ALL CAPS</option><option value="L">lowercase</option></select></div>
+<div class="r"><button id="mk">Make captions</button><button id="srt">Download .srt</button></div>
+Selected clip’s captions: start | end | text
+<textarea id="cap"></textarea>Size<input type="range" id="cz" min="20" max="120" value="48">Outline<input type="range" id="ow" min="0" max="20" value="9">
+<div class="r">Text <input type="color" id="cc" value="#ffffff"> Outline <input type="color" id="oc" value="#000000"></div></details>
+<script>
+const $=i=>document.getElementById(i),V=i=>+$(i).value,cv=$('cv'),g=cv.getContext('2d');
+let clips=[],sel=0,t=0,playing=false,last=0,rec=null,cur=null,ac,dest;
+const pos={ti:[.5,.21],e1:[.44,.33],e2:[.56,.33],cap:[.5,.39]};
+const say=s=>$('st').textContent=s,len=c=>(c.out-c.in)/c.speed,total=()=>clips.reduce((a,c)=>a+len(c),0);
+const start=i=>clips.slice(0,i).reduce((a,c)=>a+len(c),0);
+function at(x){let s=0;for(let i=0;i<clips.length;i++){let l=len(clips[i]);if(x<s+l||i==clips.length-1)return[i,s];s+=l}return[-1,0]}
+function once(el,ev){return new Promise((r,j)=>{el.addEventListener(ev,r,{once:true});el.addEventListener('error',j,{once:true})})}
+function hook(v){if(!ac){ac=new AudioContext();dest=ac.createMediaStreamDestination()}let n=ac.createGain();ac.createMediaElementSource(v).connect(n);n.connect(ac.destination);n.connect(dest);return n}
+async function video(url){let v=document.createElement('video');v.playsInline=true;v.preload='auto';v.src=url;await once(v,'loadeddata');
+ if(!isFinite(v.duration)){v.currentTime=1e9;await once(v,'seeked');v.currentTime=0}return v}
+async function make(file){let url=URL.createObjectURL(file),c={file,url,in:0,speed:1,vol:1,fx:'flash',fs:0,words:[]};
+ if(file.type.startsWith('video')){c.v=await video(url);c.gain=hook(c.v);c.max=c.out=c.v.duration}
+ else if(file.type=='image/gif'&&window.ImageDecoder){let d=new ImageDecoder({data:await file.arrayBuffer(),type:file.type});await d.completed;let s=0;c.fr=[];
+  for(let i=0;i<d.tracks.selectedTrack.frameCount;i++){let {image}=await d.decode({frameIndex:i});s+=(image.duration||1e5)/1e6;c.fr.push([s,await createImageBitmap(image)]);image.close()}c.loop=s;c.out=Math.max(s,2);c.max=60}
+ else{c.img=new Image();c.img.src=url;await c.img.decode();c.out=2;c.max=60}
+ return c}
+async function copy(c){let n={...c};if(c.v){n.v=await video(c.url);n.gain=hook(n.v)}return n}
+function pause(){playing=false;clips.forEach(c=>c.v&&c.v.pause());$('pl').textContent='Play'}
+async function split(){if(!clips.length)return;pause();let [i,s]=at(t),c=clips[i],x=c.in+(t-s)*c.speed;if(x-c.in<.1||c.out-x<.1)return;let n=await copy(c);n.in=x;c.out=x;clips.splice(i+1,0,n);sel=i+1;ui()}
+async function insert(file){try{say('Loading…');let m=await make(file);await split();let i=0;while(i<clips.length&&start(i)+len(clips[i])/2<t)i++;clips.splice(i,0,m);sel=i;t=start(i);ui();say('Added')}catch(e){say('Could not load that file. Try an MP4, GIF or image.')}}
+function ui(){$('tl').innerHTML='';clips.forEach((c,i)=>{let b=document.createElement('button');b.className='c'+(i==sel?' on':'');b.textContent=(i+1)+': '+len(c).toFixed(1)+'s';b.onclick=()=>{pause();sel=i;t=start(i)+.001;ui()};$('tl').append(b)});
+ let c=clips[sel];if(!c)return;['in','out','speed','vol','fx','fs'].forEach(k=>$(k).value=typeof c[k]=='number'?+c[k].toFixed(2):c[k]);
+ $('cap').value=c.words.map(w=>w[0].toFixed(2)+' | '+w[1].toFixed(2)+' | '+w[2]).join('\n')}
+['in','out','speed','vol','fx','fs'].forEach(k=>$(k).onchange=()=>{let c=clips[sel];if(!c)return;let x=k=='fx'?$(k).value:V(k);
+ if(k=='in')x=Math.max(0,Math.min(x,c.out-.1));if(k=='out')x=Math.min(c.max,Math.max(x,c.in+.1));if(k=='speed')x=Math.min(4,Math.max(.25,x||1));c[k]=x;ui()});
+$('all').onclick=()=>{let s=clips[sel];if(s)clips.forEach(c=>['speed','fx','fs'].forEach(k=>c[k]=s[k]));ui()};
+$('cap').onchange=()=>{let c=clips[sel];if(c)c.words=$('cap').value.split('\n').map(l=>l.split('|')).filter(a=>a.length>2).map(a=>[+a[0],+a[1],a.slice(2).join('|').trim()])};
+$('f1').onchange=async e=>{for(let f of e.target.files){try{say('Loading…');clips.push(await make(f));sel=clips.length-1;say('Added')}catch(x){say('Could not load '+f.name)}}ui();e.target.value=''};
+$('f2').onchange=e=>{if(e.target.files[0])insert(e.target.files[0]);e.target.value=''};
+$('sp').onclick=split;
+$('del').onclick=()=>{pause();clips.splice(sel,1);sel=Math.max(0,sel-1);t=Math.min(t,total());ui()};
+const move=d=>{let j=sel+d;if(j<0||j>=clips.length)return;[clips[sel],clips[j]]=[clips[j],clips[sel]];sel=j;t=start(j);ui()};$('lf').onclick=()=>move(-1);$('rt').onclick=()=>move(1);
+$('sk').oninput=()=>{pause();t=V('sk')/1000*total()};
+$('pl').onclick=async()=>{if(playing)return pause();if(!clips.length)return;await ac?.resume();if(t>=total()-.05)t=0;playing=true;last=performance.now();$('pl').textContent='Pause'};
+function text(s,x,y,size,fill,font,ow,oc){let w=font.startsWith('"Source')?'900 ':font.startsWith('Mont')?'700 ':'';g.font=w+size+'px '+font;g.textAlign='center';g.textBaseline='middle';s.split('\n').forEach((l,i)=>{let Y=y+i*size*1.1;if(ow){g.lineWidth=ow;g.strokeStyle=oc;g.lineJoin='round';g.strokeText(l,x,Y)}g.fillStyle=fill;g.fillText(l,x,Y)})}
+function frame(now){requestAnimationFrame(frame);let [W,H]={'9:16':[1080,1920],'1:1':[1080,1080],'4:5':[1080,1350],'16:9':[1920,1080]}[$('ra').value];
+ if(cv.width!=W||cv.height!=H){cv.width=W;cv.height=H}
+ let [i,s]=at(t),c=clips[i],dt=(now-last)/1000;last=now;
+ if(c){let want=Math.min(c.out,c.in+(t-s)*c.speed),v=c.v;
+  if(cur!==c){cur?.v?.pause();cur=c;if(v)v.currentTime=want;let n=clips[i+1];if(n?.v)n.v.currentTime=n.in}
+  if(v){v.playbackRate=c.speed;c.gain.gain.value=c.vol;
+   if(playing){if(v.paused&&!v.ended)v.play().catch(()=>{});let wait=v.seeking||v.readyState<3&&!v.ended;
+    if(rec){if(wait&&rec.state=='recording')rec.pause();if(!wait&&rec.state=='paused')rec.resume()}
+    if(!wait){t=s+(v.currentTime-c.in)/c.speed;if(v.currentTime>=c.out-.03||v.ended){t=s+len(c)+.001;v.pause();cur=null}}}
+   else if(!v.seeking&&Math.abs(v.currentTime-want)>.05)v.currentTime=want}
+  else if(playing)t+=dt;
+  if(playing&&t>=total()){t=total();pause();rec?.stop()}}
+ let vw=W*V('vw')/100,vh=H*V('vh')/100,vy=H*V('vy')/100;
+ g.fillStyle=$('bot').value;g.fillRect(0,0,W,H);g.fillStyle=$('top').value;g.fillRect(0,0,W,vy);
+ if(c){let src=c.v||c.img;if(c.fr){let x=((t-s)*c.speed+c.in)%c.loop;src=(c.fr.find(f=>f[0]>x)||c.fr[0])[1]}g.drawImage(src,(W-vw)/2,vy,vw,vh)}
+ const P=k=>[pos[k][0]*W,pos[k][1]*H];
+ text($('ti').value,...P('ti'),V('ts'),$('tc').value,'"Source Sans 3",Emo,sans-serif',0);
+ for(let n of[1,2])text($('e'+n).value,...P('e'+n),V('s'+n),'#000','Emo,sans-serif',0);
+ if(c){let x=c.in+(t-s)*c.speed,w=c.words.find(w=>x>=w[0]&&x<w[1]);if(w){let q=w[2];if($('cs').value=='U')q=q.toUpperCase();if($('cs').value=='L')q=q.toLowerCase();text(q,...P('cap'),V('cz'),$('cc').value,'Montserrat,Emo,sans-serif',V('ow'),$('oc').value)}
+  let a=0,d=c.fs,e=(t-s),r=len(c)-e;if(d>0){if(e<d)a=1-e/d;if(c.fx=='fade'&&r<d)a=Math.max(a,1-r/d)}
+  if(a>0){g.fillStyle=`rgba(255,255,255,${Math.min(1,a)})`;g.fillRect(0,0,W,H)}}
+ $('tm').textContent=t.toFixed(1)+' / '+total().toFixed(1)+'s';$('sk').value=total()?t/total()*1000:0}
+let drag;const pt=e=>{let r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]};
+cv.onpointerdown=e=>{let p=pt(e),best=.09;drag=null;for(let k in pos){let d=Math.hypot((p[0]-pos[k][0])*(k.length==2&&k[0]=='e'?1:.4),p[1]-pos[k][1]);if(d<best){best=d;drag=k}}cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{if(drag)pos[drag]=pt(e)};cv.onpointerup=()=>drag=null;
+async function font(src){try{let f=await new FontFace('Emo',src).load();document.fonts.add(f);say('Emoji font loaded')}catch(e){}}
+font('url(NotoColorEmoji.ttf)');$('ef').onchange=async e=>font(await e.target.files[0].arrayBuffer());
+for(let k of['key','gk']){try{$(k).value=localStorage[k]||''}catch(e){}$(k).onchange=()=>{try{localStorage[k]=$(k).value}catch(e){}}}
+$('gs').onclick=async()=>{try{let r=await(await fetch('https://api.giphy.com/v1/gifs/search?limit=12&api_key='+encodeURIComponent($('gk').value)+'&q='+encodeURIComponent($('gq').value))).json();if(!r.data?.length)throw 0;$('gr').innerHTML='';
+ for(let x of r.data){let im=new Image();im.src=x.images.fixed_height_small.url;im.onclick=async()=>{let b=await(await fetch(x.images.original.mp4)).blob();insert(new File([b],'g.mp4',{type:'video/mp4'}))};$('gr').append(im)}}catch(e){say('GIPHY search gave nothing. Check the key and search words.')}};
+let asr;
+async function local(file){let a=new AudioContext({sampleRate:16000}),buf=await a.decodeAudioData(await file.arrayBuffer());a.close();
+ if(!asr){say('Downloading speech model (first time only)…');let {pipeline}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1');asr=await pipeline('automatic-speech-recognition','onnx-community/whisper-base_timestamped')}
+ say('Listening…');let o=await asr(buf.getChannelData(0),{return_timestamps:'word',chunk_length_s:30,language:$('lang').value,task:'transcribe'});return o.chunks.map(x=>({word:x.text.trim(),start:x.timestamp[0],end:x.timestamp[1]??x.timestamp[0]+.4}))}
+async function cloud(file){let f=new FormData();f.append('file',file,file.name||'a.mp4');f.append('model','whisper-large-v3');f.append('language',$('lang').value);f.append('response_format','verbose_json');f.append('timestamp_granularities[]','word');
+ let r=await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+$('key').value},body:f});if(!r.ok)throw Error('Groq error '+r.status+(r.status==413?': file too big, clear the key to run on device':''));return(await r.json()).words}
+$('mk').onclick=async()=>{pause();let done=new Map();try{for(let c of clips.filter(c=>c.v)){say('Making captions…');if(!done.has(c.file))done.set(c.file,await($('key').value?cloud:local)(c.file));
+  let lines=[],l=null,n=0;for(let w of done.get(c.file).filter(w=>w.end>c.in&&w.start<c.out)){if(!l||n>=V('wl')||w.start-l[1]>V('pb')){l=[w.start,w.end,w.word];lines.push(l);n=1}else{l[1]=w.end;l[2]+=' '+w.word;n++}}c.words=lines}
+ ui();say('Captions ready')}catch(e){say(e.message||'Captions failed. Check the clip has sound.')}};
+$('srt').onclick=()=>{const f=x=>new Date(x*1000).toISOString().slice(11,23).replace('.',',');let n=1,o='';clips.forEach((c,i)=>c.words.forEach(w=>{let a=Math.max(w[0],c.in),b=Math.min(w[1],c.out),s=start(i);if(b>a)o+=`${n++}\n${f(s+(a-c.in)/c.speed)} --> ${f(s+(b-c.in)/c.speed)}\n${w[2]}\n\n`}));save(new Blob([o]),'captions.srt')};
+function save(b,name){let a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.textContent='Save '+name;a.style.color='#ffd23f';$('st').replaceChildren(a);a.click()}
+$('ex').onclick=async()=>{if(!clips.length||rec)return;pause();await ac?.resume();t=0;cur=null;let s=cv.captureStream(30);dest?.stream.getAudioTracks().forEach(x=>s.addTrack(x));
+ let type=['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4','video/webm'].find(m=>MediaRecorder.isTypeSupported(m)),parts=[];
+ rec=new MediaRecorder(s,{mimeType:type,videoBitsPerSecond:8e6});rec.ondataavailable=e=>parts.push(e.data);
+ rec.onstop=()=>{rec=null;save(new Blob(parts,{type}),'short.'+(type.includes('mp4')?'mp4':'webm'))};
+ if(clips[0].v){clips[0].v.currentTime=clips[0].in;await once(clips[0].v,'seeked')}cur=clips[0];
+ rec.start();playing=true;last=performance.now();say('Exporting in real time. Keep this tab open.')};
+requestAnimationFrame(frame);
+</script></body></html>
